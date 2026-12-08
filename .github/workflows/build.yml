@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  checks: write
 
 env:
   DOTNET_NOLOGO: true
@@ -156,6 +157,8 @@ jobs:
       - name: Report smoke test failure
         if: steps.smoke.outcome != 'success'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           Write-Host 'Smoke step outcome: ${{ steps.smoke.outcome }}'
           # Last chance diagnostics: machine state after the failed run.
@@ -175,7 +178,32 @@ jobs:
               }
             }
           }
-          (sc.exe query SpoolCleaner 2>&1 | Out-String) | Write-Host
+          $scState = (sc.exe query SpoolCleaner 2>&1 | Out-String)
+          Write-Host $scState
+
+          # Publish the whole picture as a dedicated check run: workflow annotations
+          # are capped at ~10 lines, and raw runner logs are not always retrievable.
+          $setupText = if (Test-Path $setupLog) { Get-Content $setupLog -Raw } else { '(no setup log)' }
+          $svcText = ''
+          if (Test-Path $svcLog) {
+            foreach ($f in Get-ChildItem $svcLog) { $svcText += "`n### $($f.Name)`n" + (Get-Content $f.FullName -Raw) }
+          }
+          if (-not $svcText) { $svcText = '(no service log)' }
+          $summary = "setup.exe: $((Get-ChildItem dist -Filter '*Setup*.exe' | Select-Object -First 1).Name)`nservice state:`n$scState`n### setup log (tail)`n" +
+                     (($setupText -split "`n" | Select-Object -Last 60) -join "`n") +
+                     "`n### service log`n$svcText"
+          if ($summary.Length -gt 60000) { $summary = $summary.Substring($summary.Length - 60000) }
+
+          $payload = @{
+            name       = 'smoke-diagnostics'
+            head_sha   = '${{ github.sha }}'
+            status     = 'completed'
+            conclusion = 'failure'
+            output     = @{ title = 'Silent install smoke test failed'; summary = $summary }
+          } | ConvertTo-Json -Depth 5 -Compress
+          $payload | Set-Content -Path 'payload.json' -Encoding UTF8
+          $response = gh api -X POST "repos/${{ github.repository }}/check-runs" --input payload.json 2>&1
+          Write-Host $response
           throw 'smoke test failed' 
 
       - uses: actions/upload-artifact@v4
