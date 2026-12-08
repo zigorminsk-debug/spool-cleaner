@@ -158,7 +158,11 @@ public sealed class AclInspectorTests : IDisposable
         var di = new DirectoryInfo(_root);
         var security = di.GetAccessControl(AccessControlSections.Access);
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.PurgeAccessRules();
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier)))
+        {
+            security.RemoveAccessRuleAll(rule);
+        }
+
         di.SetAccessControl(security);
 
         var result = AclInspector.EnsureEveryoneFullControl(_root, "S-1-1-0", recurse: true, NullLogger.Instance);
