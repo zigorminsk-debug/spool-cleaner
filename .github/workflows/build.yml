@@ -107,9 +107,19 @@ jobs:
 
       - name: Fail if the installer was not produced
         if: steps.iscc.outcome != 'success'
+        shell: pwsh
         run: |
-          Write-Host '--- iscc log ---'
-          Get-Content 'iscc-${{ matrix.rid }}.log' -ErrorAction SilentlyContinue
+          $log = 'iscc-${{ matrix.rid }}.log'
+          if (Test-Path $log) {
+            # Surface every ISCC line as an annotation: runner raw logs are not always retrievable.
+            Get-Content $log | ForEach-Object {
+              $line = ($_ -replace '%', '%25' -replace "`r", '' -replace "`n", ' ')
+              Write-Host "::error title=ISCC::$line"
+            }
+            Get-Content $log | Select-Object -Last 40 | Write-Host
+          } else {
+            Write-Host '::error title=ISCC::log file was not created'
+          }
           throw 'setup.exe compilation failed'
 
       - name: Verify installer
