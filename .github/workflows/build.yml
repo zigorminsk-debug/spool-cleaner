@@ -154,31 +154,28 @@ jobs:
         shell: pwsh
         run: ./installer/smoke-test.ps1
 
-      - name: Report smoke test failure
+      - name: Publish smoke diagnostics (check run)
         if: steps.smoke.outcome != 'success'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Write-Host 'Smoke step outcome: ${{ steps.smoke.outcome }}'
-          # Last chance diagnostics. GitHub keeps only ~10 annotations, so stay short;
-          # the full logs go into the smoke-diagnostics check run below.
-          Write-Host '::error title=Smoke test failed::Полные логи: check run "smoke-diagnostics" на этой же сборке.'
-          $scState = (sc.exe query SpoolCleaner 2>&1 | Out-String)
-          Write-Host $scState
-
-          # Publish the whole picture as a dedicated check run: workflow annotations
-          # are capped at ~10 lines, and raw runner logs are not always retrievable.
+          # GitHub keeps only ~10 workflow annotations, so the full logs go into a check run.
+          $setupLog = 'C:\setup-install.log'
           $uninstallLog = 'C:\setup-uninstall.log'
-          $setupText = if (Test-Path $setupLog) { Get-Content $setupLog -Raw } else { '(no setup log)' }
-          $uninstallText = if (Test-Path $uninstallLog) { Get-Content $uninstallLog -Raw } else { '(no uninstall log)' }
+          $serviceLogDir = "$env:ProgramData\SpoolCleaner\logs"
+
+          $setupText = if (Test-Path $setupLog) { (Get-Content $setupLog -Raw) } else { '(no setup log)' }
+          $uninstallText = if (Test-Path $uninstallLog) { (Get-Content $uninstallLog -Raw) } else { '(no uninstall log)' }
           $svcText = ''
-          if (Test-Path $svcLog) {
-            foreach ($f in Get-ChildItem $svcLog) { $svcText += "`n### $($f.Name)`n" + (Get-Content $f.FullName -Raw) }
+          if (Test-Path $serviceLogDir) {
+            foreach ($f in Get-ChildItem $serviceLogDir) { $svcText += "`n### $($f.Name)`n" + (Get-Content $f.FullName -Raw) }
           }
           if (-not $svcText) { $svcText = '(no service log)' }
+          $scState = (sc.exe query SpoolCleaner 2>&1 | Out-String)
+
           $summary = "service state:`n$scState`n### setup log (tail)`n" +
-                     (($setupText -split "`n" | Select-Object -Last 70) -join "`n") +
+                     (($setupText -split "`n" | Select-Object -Last 80) -join "`n") +
                      "`n### uninstall log (tail)`n" +
                      (($uninstallText -split "`n" | Select-Object -Last 40) -join "`n") +
                      "`n### service log`n$svcText"
@@ -192,9 +189,14 @@ jobs:
             output     = @{ title = 'Silent install smoke test failed'; summary = $summary }
           } | ConvertTo-Json -Depth 5 -Compress
           $payload | Set-Content -Path 'payload.json' -Encoding UTF8
-          $response = gh api -X POST "repos/${{ github.repository }}/check-runs" --input payload.json 2>&1
-          Write-Host $response
-          throw 'smoke test failed' 
+          gh api -X POST "repos/${{ github.repository }}/check-runs" --input payload.json | Write-Host
+
+      - name: Fail when the smoke test failed
+        if: steps.smoke.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Host '::error title=Smoke test failed::Полные логи — в check run «smoke-diagnostics».'
+          throw 'silent install / uninstall smoke test failed'
 
       - uses: actions/upload-artifact@v4
         with:
