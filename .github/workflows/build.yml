@@ -73,6 +73,8 @@ jobs:
         run: choco install innosetup --no-progress -y
 
       - name: Compile setup.exe
+        id: iscc
+        continue-on-error: true
         shell: pwsh
         run: |
           $settings = @"
@@ -89,13 +91,26 @@ jobs:
           }
           if (-not $iscc) { throw 'ISCC.exe not found' }
           Write-Host "Using $iscc"
-          & $iscc "installer\SpoolCleaner.iss" 2>&1 | Tee-Object -Variable isccOutput | Write-Host
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '--- ISCC output ---'
-            $isccOutput | Write-Host
-            throw "ISCC failed with exit code $LASTEXITCODE"
-          }
-          Get-ChildItem dist | Format-Table Name, Length
+          (Get-Item $iscc).VersionInfo | Format-List * | Out-String | Write-Host
+
+          & $iscc "installer\SpoolCleaner.iss" *>&1 | Tee-Object -FilePath 'iscc-${{ matrix.rid }}.log' | Write-Host
+          "ISCC_EXIT=$LASTEXITCODE" | Tee-Object -FilePath 'iscc-${{ matrix.rid }}.log' -Append | Write-Host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload ISCC log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iscc-log-${{ matrix.rid }}
+          path: iscc-${{ matrix.rid }}.log
+          if-no-files-found: warn
+
+      - name: Fail if the installer was not produced
+        if: steps.iscc.outcome != 'success'
+        run: |
+          Write-Host '--- iscc log ---'
+          Get-Content 'iscc-${{ matrix.rid }}.log' -ErrorAction SilentlyContinue
+          throw 'setup.exe compilation failed'
 
       - name: Verify installer
         shell: pwsh
