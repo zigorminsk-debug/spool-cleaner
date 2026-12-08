@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace SpoolCleaner.Infrastructure;
 
 /// <summary>Minimal, thread-safe, size-limited rolling file logger.</summary>
