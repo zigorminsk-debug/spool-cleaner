@@ -75,12 +75,26 @@ jobs:
       - name: Compile setup.exe
         shell: pwsh
         run: |
+          $settings = @"
+          #define AppVersion "$env:APP_VERSION"
+          #define Rid "${{ matrix.rid }}"
+          #define Arch "${{ matrix.iscc_arch }}"
+          "@
+          Set-Content -Path 'installer\settings.iss' -Value $settings -Encoding ASCII
+          Get-Content 'installer\settings.iss'
+
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
-            $iscc = (Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' | Select-Object -First 1).FullName
+            $iscc = (Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
           }
-          & $iscc "/DAppVersion=$env:APP_VERSION" "/DRid=${{ matrix.rid }}" "/DArch=${{ matrix.iscc_arch }}" "installer\SpoolCleaner.iss"
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          Write-Host "Using $iscc"
+          & $iscc "installer\SpoolCleaner.iss" 2>&1 | Tee-Object -Variable isccOutput | Write-Host
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '--- ISCC output ---'
+            $isccOutput | Write-Host
+            throw "ISCC failed with exit code $LASTEXITCODE"
+          }
           Get-ChildItem dist | Format-Table Name, Length
 
       - name: Verify installer

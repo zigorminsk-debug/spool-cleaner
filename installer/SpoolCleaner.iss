@@ -1,18 +1,11 @@
 ; Inno Setup script for Spool Cleaner.
-; Compile: ISCC.exe /DAppVersion=1.0.2 /DRid=win-x64 /DArch=x64compatible installer\SpoolCleaner.iss
+; Build a local setup.exe:  iscc installer\SpoolCleaner.iss
+; CI overwrites installer\settings.iss with the version / RID / architecture it builds.
 
-#ifndef AppVersion
-  #define AppVersion "1.0.0"
-#endif
-#ifndef Rid
-  #define Rid "win-x64"
-#endif
-#ifndef Arch
-  #define Arch "x64compatible"
-#endif
+#include "settings.iss"
 
 #define AppName "Spool Cleaner"
-#define AppExe "SpoolCleaner.exe"
+#define AppExeName "SpoolCleaner.exe"
 #define ServiceName "SpoolCleaner"
 #define SourceDir "..\publish\" + Rid
 
@@ -27,19 +20,21 @@ AppSupportURL=https://github.com/zigorminsk-debug/spool-cleaner/issues
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-LicenseFile=..\LICENSE
+DisableDirPage=no
 OutputDir=..\dist
-OutputBaseFilename=SpoolCleaner-Setup-{#AppVersion}-{#Rid}
+OutputBaseFilename=SpoolCleaner-Setup-{#Rid}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+LicenseFile=..\LICENSE
 ArchitecturesAllowed={#Arch}
 ArchitecturesInstallIn64BitMode={#Arch}
 MinVersion=10.0
 UninstallDisplayName={#AppName}
-UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayIcon={app}\{#AppExeName}
 VersionInfoVersion={#AppVersion}
+VersionInfoCompany=Spool Cleaner
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppVersion}
@@ -53,9 +48,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "openlog"; Description: "Открыть папку с журналом после установки"; GroupDescription: "Дополнительно:"; Flags: unchecked
 
 [Files]
-; Settings file is only written on a fresh install, so user changes survive an upgrade.
-Source: "{#SourceDir}\spoolcleaner-*.exe"; DestDir: "{app}"; DestName: "SpoolCleaner.exe"; Flags: ignoreversion
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "appsettings.json,spoolcleaner-*.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The published exe is renamed to a friendly name; every other published file is copied as is.
+Source: "{#SourceDir}\spoolcleaner.exe"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "appsettings.json,spoolcleaner.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Settings are only written on a fresh install, so a user's changes survive an upgrade.
 Source: "{#SourceDir}\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 
 [Icons]
@@ -63,14 +59,14 @@ Name: "{group}\Папка с журналом"; Filename: "{sys}\explorer.exe"; 
 Name: "{group}\Удалить {#AppName}"; Filename: "{uninstallexe}"
 
 [Run]
-; Register + start the Windows service (elevated context of the setup).
-Filename: "{app}\{#AppExe}"; Parameters: "install"; StatusMsg: "Регистрация и запуск службы..."; Flags: runhidden waituntilterminated
-Filename: "{app}\{#AppExe}"; Parameters: "status"; Description: "Показать состояние службы"; Flags: postinstall shellexec nowait skipifsilent
+; Register + start the Windows service from the elevated context of the setup.
+Filename: "{app}\{#AppExeName}"; Parameters: "install"; StatusMsg: "Регистрация и запуск службы..."; Flags: runhidden waituntilterminated
+Filename: "{app}\{#AppExeName}"; Parameters: "status"; Description: "Показать состояние службы"; Flags: postinstall shellexec nowait skipifsilent
 Filename: "{sys}\explorer.exe"; Parameters: """{commonappdata}\SpoolCleaner\logs"""; Description: "Открыть папку с журналом"; Flags: postinstall nowait skipifsilent unchecked; Tasks: openlog
 
 [UninstallRun]
 ; Stop + remove the service before the files are deleted.
-Filename: "{app}\{#AppExe}"; Parameters: "uninstall"; RunOnceId: "RemoveSpoolCleanerService"; Flags: runhidden waituntilterminated
+Filename: "{app}\{#AppExeName}"; Parameters: "uninstall"; RunOnceId: "RemoveSpoolCleanerService"; Flags: runhidden waituntilterminated
 
 [Code]
 function PrepareToInstall(var NeedsRestart: Boolean): String;
