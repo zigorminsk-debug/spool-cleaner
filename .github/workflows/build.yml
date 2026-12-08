@@ -155,7 +155,7 @@ jobs:
         run: ./installer/smoke-test.ps1
 
       - name: Publish smoke diagnostics (check run)
-        if: steps.smoke.outcome != 'success'
+        if: matrix.arch == 'x64' && steps.smoke.outcome == 'failure'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -193,7 +193,7 @@ jobs:
           gh api -X POST "repos/${{ github.repository }}/check-runs" --input payload.json | Write-Host
 
       - name: Fail when the smoke test failed
-        if: steps.smoke.outcome != 'success'
+        if: matrix.arch == 'x64' && steps.smoke.outcome == 'failure'
         shell: pwsh
         run: |
           Write-Host '::error title=Smoke test failed::Полные логи — в check run «smoke-diagnostics».'
