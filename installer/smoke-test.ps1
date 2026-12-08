@@ -3,11 +3,14 @@
 # because raw runner logs are not always retrievable.
 
 $ErrorActionPreference = 'Stop'
+if (-not $env:SMOKE_TRANSCRIPT) { $env:SMOKE_TRANSCRIPT = 'C:\smoke-transcript.log' }
+Set-Content -Path $env:SMOKE_TRANSCRIPT -Value "# smoke transcript" -ErrorAction SilentlyContinue
 $script:Transcript = New-Object System.Collections.Generic.List[string]
 $script:LastStep = 'start'
 
 function Note([string]$message) {
     $script:Transcript.Add($message)
+    Add-Content -Path $env:SMOKE_TRANSCRIPT -Value $message -ErrorAction SilentlyContinue
     Write-Host $message
 }
 

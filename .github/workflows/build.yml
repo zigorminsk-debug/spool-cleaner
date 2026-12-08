@@ -167,6 +167,7 @@ jobs:
 
           $setupText = if (Test-Path $setupLog) { (Get-Content $setupLog -Raw) } else { '(no setup log)' }
           $uninstallText = if (Test-Path $uninstallLog) { (Get-Content $uninstallLog -Raw) } else { '(no uninstall log)' }
+          $transcript = if (Test-Path 'C:\smoke-transcript.log') { (Get-Content 'C:\smoke-transcript.log' -Raw) } else { '(no transcript)' }
           $svcText = ''
           if (Test-Path $serviceLogDir) {
             foreach ($f in Get-ChildItem $serviceLogDir) { $svcText += "`n### $($f.Name)`n" + (Get-Content $f.FullName -Raw) }
@@ -174,7 +175,7 @@ jobs:
           if (-not $svcText) { $svcText = '(no service log)' }
           $scState = (sc.exe query SpoolCleaner 2>&1 | Out-String)
 
-          $summary = "service state:`n$scState`n### setup log (tail)`n" +
+          $summary = "### smoke transcript`n$transcript`n`nservice state:`n$scState`n### setup log (tail)`n" +
                      (($setupText -split "`n" | Select-Object -Last 80) -join "`n") +
                      "`n### uninstall log (tail)`n" +
                      (($uninstallText -split "`n" | Select-Object -Last 40) -join "`n") +
