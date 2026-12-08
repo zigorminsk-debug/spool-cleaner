@@ -7,7 +7,9 @@
 #define AppName "Spool Cleaner"
 #define AppExeName "SpoolCleaner.exe"
 #define ServiceName "SpoolCleaner"
-#define SourceDir "..\publish\" + Rid
+#if SourceDir == ""
+  #define SourceDir "..\publish\" + Rid
+#endif
 
 [Setup]
 AppId={{9C6E4B21-7E35-4C1A-9F0D-6B7A2D5C1E88}

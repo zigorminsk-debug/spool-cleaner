@@ -2,3 +2,5 @@
 #define AppVersion "0.0.0"
 #define Rid "win-x64"
 #define Arch "x64compatible"
+; Absolute path to the published files; when empty, <repo>\publish\<Rid> is used.
+#define SourceDir ""

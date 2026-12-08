@@ -67,7 +67,14 @@ jobs:
           -p:EnableCompressionInSingleFile=true
           -p:DebugType=none
           -p:AssemblyName=spoolcleaner
-          --output publish/${{ matrix.rid }}
+          --output ${{ github.workspace }}\publish\${{ matrix.rid }}
+
+      - name: Show publish output
+        shell: pwsh
+        run: |
+          $dir = "$env:GITHUB_WORKSPACE\publish\${{ matrix.rid }}"
+          Write-Host "Exists: $(Test-Path $dir)"
+          Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
@@ -81,6 +88,7 @@ jobs:
           #define AppVersion "$env:APP_VERSION"
           #define Rid "${{ matrix.rid }}"
           #define Arch "${{ matrix.iscc_arch }}"
+          #define SourceDir "$env:GITHUB_WORKSPACE\publish\${{ matrix.rid }}"
           "@
           Set-Content -Path 'installer\settings.iss' -Value $settings -Encoding ASCII
           Get-Content 'installer\settings.iss'
