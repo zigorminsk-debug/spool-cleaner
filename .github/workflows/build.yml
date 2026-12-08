@@ -111,12 +111,18 @@ jobs:
         run: |
           $log = 'iscc-${{ matrix.rid }}.log'
           if (Test-Path $log) {
-            # Surface every ISCC line as an annotation: runner raw logs are not always retrievable.
-            Get-Content $log | ForEach-Object {
-              $line = ($_ -replace '%', '%25' -replace "`r", '' -replace "`n", ' ')
-              Write-Host "::error title=ISCC::$line"
+            $lines = Get-Content $log
+            Write-Host '--- tail ---'
+            $lines | Select-Object -Last 30 | Write-Host
+            # GitHub shows only a handful of annotations, so publish only the meaningful ones.
+            $interesting = $lines | Where-Object { $_ -match 'Error|error|Warning|Compil|Statements|Successful' } | Select-Object -First 8
+            if (-not $interesting) { $interesting = $lines | Select-Object -Last 8 }
+            $i = 0
+            foreach ($line in $interesting) {
+              $i++
+              $clean = ($line -replace '%', '%25' -replace "`r", '' -replace "`n", ' ')
+              Write-Host "::error title=ISCC-$i::$clean"
             }
-            Get-Content $log | Select-Object -Last 40 | Write-Host
           } else {
             Write-Host '::error title=ISCC::log file was not created'
           }
