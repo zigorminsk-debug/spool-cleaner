@@ -52,9 +52,10 @@ Name: "openlog"; Description: "Открыть папку с журналом п�
 [Files]
 ; The published exe is renamed to a friendly name; every other published file is copied as is.
 Source: "{#SourceDir}\spoolcleaner.exe"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "appsettings.json,spoolcleaner.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Any extra files the publish step may produce (single-file build usually has none).
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "appsettings.json,spoolcleaner.exe"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 ; Settings are only written on a fresh install, so a user's changes survive an upgrade.
-Source: "{#SourceDir}\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
+Source: "..\src\SpoolCleaner\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{group}\Папка с журналом"; Filename: "{sys}\explorer.exe"; Parameters: """{commonappdata}\SpoolCleaner\logs"""
