@@ -147,9 +147,36 @@ jobs:
       - name: Smoke test (silent install / uninstall)
         # The arm64 setup cannot run on an x64 runner; it is only verified above.
         if: matrix.arch == 'x64'
+        id: smoke
+        continue-on-error: true
         timeout-minutes: 12
         shell: pwsh
         run: ./installer/smoke-test.ps1
+
+      - name: Report smoke test failure
+        if: steps.smoke.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Host 'Smoke step outcome: ${{ steps.smoke.outcome }}'
+          # Last chance diagnostics: machine state after the failed run.
+          $setupLog = 'C:\setup-install.log'
+          if (Test-Path $setupLog) {
+            Get-Content $setupLog | Select-Object -Last 40 | ForEach-Object {
+              $l = ($_ -replace '%', '%25' -replace "`r", '')
+              Write-Host "::error title=SetupLog::$l"
+            }
+          }
+          $svcLog = "$env:ProgramData\SpoolCleaner\logs"
+          if (Test-Path $svcLog) {
+            Get-ChildItem $svcLog | ForEach-Object {
+              Get-Content $_.FullName | Select-Object -Last 40 | ForEach-Object {
+                $l = ($_ -replace '%', '%25' -replace "`r", '')
+                Write-Host "::error title=ServiceLog::$l"
+              }
+            }
+          }
+          (sc.exe query SpoolCleaner 2>&1 | Out-String) | Write-Host
+          throw 'smoke test failed' 
 
       - uses: actions/upload-artifact@v4
         with:
