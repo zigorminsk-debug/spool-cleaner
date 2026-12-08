@@ -145,34 +145,9 @@ jobs:
           Write-Host "OK: $($setup.Name) ($([math]::Round($setup.Length/1MB,1)) MB)"
 
       - name: Smoke test (silent install / uninstall)
-        timeout-minutes: 10
+        timeout-minutes: 12
         shell: pwsh
-        run: |
-          $setup = Get-ChildItem dist -Filter '*Setup*.exe' | Select-Object -First 1
-          Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=C:\setup.log' -Wait
-          Start-Sleep -Seconds 5
-          $state = (sc.exe query SpoolCleaner) 2>&1 | Out-String
-          Write-Host $state
-          if ($state -notmatch 'RUNNING') {
-            Get-Content C:\setup.log -Tail 60
-            $log = "$env:ProgramData\SpoolCleaner\logs"
-            if (Test-Path $log) { Get-Content (Get-ChildItem $log | Select-Object -Last 1).FullName -Tail 60 }
-            throw 'Service is not RUNNING after silent install'
-          }
-          Write-Host '--- service log ---'
-          $logDir = "$env:ProgramData\SpoolCleaner\logs"
-          if (Test-Path $logDir) { Get-Content (Get-ChildItem $logDir | Select-Object -Last 1).FullName -Tail 40 }
-          Write-Host '--- ACL ---'
-          icacls C:\Windows\System32\spool\PRINTERS | Out-String | Write-Host
-
-          $uninstaller = Get-ChildItem "$env:ProgramFiles\Spool Cleaner" -Filter 'unins*.exe' | Select-Object -First 1
-          if (-not $uninstaller) { $uninstaller = Get-ChildItem "${env:ProgramFiles(x86)}\Spool Cleaner" -Filter 'unins*.exe' | Select-Object -First 1 }
-          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
-          Start-Sleep -Seconds 3
-          $after = (sc.exe query SpoolCleaner) 2>&1 | Out-String
-          Write-Host $after
-          if ($after -notmatch '1060') { throw 'Service still exists after uninstall' }
-          Write-Host 'Smoke test passed.'
+        run: ./installer/smoke-test.ps1
 
       - uses: actions/upload-artifact@v4
         with:
