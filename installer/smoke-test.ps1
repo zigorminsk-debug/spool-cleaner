@@ -14,6 +14,8 @@ function Tail([string]$path, [int]$lines = 25) {
     return (Get-Content $path -Tail $lines) -join "`n"
 }
 
+try {
+
 $setup = Get-ChildItem dist -Filter '*Setup*.exe' | Select-Object -First 1
 if (-not $setup) { Fail 'Smoke' 'setup.exe not found' }
 Write-Host "Installer: $($setup.Name) ($([math]::Round($setup.Length/1MB,1)) MB)"
@@ -79,3 +81,8 @@ if ($after -notmatch '1060') {
 }
 
 Write-Host 'Smoke test passed: install -> RUNNING -> uninstall -> removed.'
+
+}
+catch {
+    Fail 'Smoke test exception' "$($_.Exception.Message)`n$($_.ScriptStackTrace)`n--- setup log ---`n$(Tail 'C:\setup-install.log' 40)"
+}

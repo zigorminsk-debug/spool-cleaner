@@ -145,6 +145,8 @@ jobs:
           Write-Host "OK: $($setup.Name) ($([math]::Round($setup.Length/1MB,1)) MB)"
 
       - name: Smoke test (silent install / uninstall)
+        # The arm64 setup cannot run on an x64 runner; it is only verified above.
+        if: matrix.arch == 'x64'
         timeout-minutes: 12
         shell: pwsh
         run: ./installer/smoke-test.ps1
