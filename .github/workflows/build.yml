@@ -1,0 +1,228 @@
+name: build
+
+on:
+  push:
+    branches: [ main, 'arena/**' ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  checks: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  test:
+    name: Test (ACL + cleanup logic)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore src/SpoolCleaner.Tests/SpoolCleaner.Tests.csproj
+
+      - name: Test
+        run: dotnet test src/SpoolCleaner.Tests/SpoolCleaner.Tests.csproj --no-restore --configuration Release --logger "console;verbosity=normal"
+
+  installer:
+    name: Installer (win-${{ matrix.arch }})
+    needs: test
+    runs-on: windows-latest
+    env:
+      APP_VERSION: 1.0.${{ github.run_number }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            rid: win-x64
+            iscc_arch: x64compatible
+          - arch: arm64
+            rid: win-arm64
+            iscc_arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish (${{ matrix.rid }})
+        run: >
+          dotnet publish src/SpoolCleaner/SpoolCleaner.csproj
+          --configuration Release
+          --runtime ${{ matrix.rid }}
+          --self-contained true
+          -p:Version=${{ env.APP_VERSION }}
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none
+          -p:AssemblyName=spoolcleaner
+          --output ${{ github.workspace }}\publish\${{ matrix.rid }}
+
+      - name: Show publish output
+        shell: pwsh
+        run: |
+          $dir = "$env:GITHUB_WORKSPACE\publish\${{ matrix.rid }}"
+          Write-Host "Exists: $(Test-Path $dir)"
+          Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Compile setup.exe
+        id: iscc
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $settings = @"
+          #define AppVersion "$env:APP_VERSION"
+          #define Rid "${{ matrix.rid }}"
+          #define Arch "${{ matrix.iscc_arch }}"
+          #define SourceDir "$env:GITHUB_WORKSPACE\publish\${{ matrix.rid }}"
+          "@
+          Set-Content -Path 'installer\settings.iss' -Value $settings -Encoding ASCII
+          Get-Content 'installer\settings.iss'
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = (Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          }
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          Write-Host "Using $iscc"
+          (Get-Item $iscc).VersionInfo | Format-List * | Out-String | Write-Host
+
+          & $iscc "installer\SpoolCleaner.iss" *>&1 | Tee-Object -FilePath 'iscc-${{ matrix.rid }}.log' | Write-Host
+          "ISCC_EXIT=$LASTEXITCODE" | Tee-Object -FilePath 'iscc-${{ matrix.rid }}.log' -Append | Write-Host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload ISCC log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iscc-log-${{ matrix.rid }}
+          path: iscc-${{ matrix.rid }}.log
+          if-no-files-found: warn
+
+      - name: Fail if the installer was not produced
+        if: steps.iscc.outcome != 'success'
+        shell: pwsh
+        run: |
+          $log = 'iscc-${{ matrix.rid }}.log'
+          if (Test-Path $log) {
+            $lines = Get-Content $log
+            Write-Host '--- tail ---'
+            $lines | Select-Object -Last 30 | Write-Host
+            # GitHub shows only a handful of annotations, so publish only the meaningful ones.
+            $interesting = $lines | Where-Object { $_ -match 'Error|error|Warning|Compil|Statements|Successful' } | Select-Object -First 8
+            if (-not $interesting) { $interesting = $lines | Select-Object -Last 8 }
+            $i = 0
+            foreach ($line in $interesting) {
+              $i++
+              $clean = ($line -replace '%', '%25' -replace "`r", '' -replace "`n", ' ')
+              Write-Host "::error title=ISCC-$i::$clean"
+            }
+          } else {
+            Write-Host '::error title=ISCC::log file was not created'
+          }
+          throw 'setup.exe compilation failed'
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter '*Setup*.exe'
+          if (-not $setup) { throw 'setup.exe was not produced' }
+          if ($setup.Length -lt 5MB) { throw "setup.exe looks too small: $($setup.Length) bytes" }
+          Write-Host "OK: $($setup.Name) ($([math]::Round($setup.Length/1MB,1)) MB)"
+
+      - name: Smoke test (silent install / uninstall)
+        # The arm64 setup cannot run on an x64 runner; it is only verified above.
+        if: matrix.arch == 'x64'
+        id: smoke
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: pwsh
+        run: ./installer/smoke-test.ps1
+
+      - name: Publish smoke diagnostics (check run)
+        if: matrix.arch == 'x64' && steps.smoke.outcome == 'failure'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # GitHub keeps only ~10 workflow annotations, so the full logs go into a check run.
+          $setupLog = 'C:\setup-install.log'
+          $uninstallLog = 'C:\setup-uninstall.log'
+          $serviceLogDir = "$env:ProgramData\SpoolCleaner\logs"
+
+          $setupText = if (Test-Path $setupLog) { (Get-Content $setupLog -Raw) } else { '(no setup log)' }
+          $uninstallText = if (Test-Path $uninstallLog) { (Get-Content $uninstallLog -Raw) } else { '(no uninstall log)' }
+          $transcript = if (Test-Path 'C:\smoke-transcript.log') { (Get-Content 'C:\smoke-transcript.log' -Raw) } else { '(no transcript)' }
+          $svcText = ''
+          if (Test-Path $serviceLogDir) {
+            foreach ($f in Get-ChildItem $serviceLogDir) { $svcText += "`n### $($f.Name)`n" + (Get-Content $f.FullName -Raw) }
+          }
+          if (-not $svcText) { $svcText = '(no service log)' }
+          $scState = (sc.exe query SpoolCleaner 2>&1 | Out-String)
+
+          $summary = "### smoke transcript`n$transcript`n`nservice state:`n$scState`n### setup log (tail)`n" +
+                     (($setupText -split "`n" | Select-Object -Last 80) -join "`n") +
+                     "`n### uninstall log (tail)`n" +
+                     (($uninstallText -split "`n" | Select-Object -Last 40) -join "`n") +
+                     "`n### service log`n$svcText"
+          if ($summary.Length -gt 60000) { $summary = $summary.Substring($summary.Length - 60000) }
+
+          $payload = @{
+            name       = 'smoke-diagnostics'
+            head_sha   = '${{ github.sha }}'
+            status     = 'completed'
+            conclusion = 'failure'
+            output     = @{ title = 'Silent install smoke test failed'; summary = $summary }
+          } | ConvertTo-Json -Depth 5 -Compress
+          $payload | Set-Content -Path 'payload.json' -Encoding UTF8
+          gh api -X POST "repos/${{ github.repository }}/check-runs" --input payload.json | Write-Host
+
+      - name: Fail when the smoke test failed
+        if: matrix.arch == 'x64' && steps.smoke.outcome == 'failure'
+        shell: pwsh
+        run: |
+          Write-Host '::error title=Smoke test failed::Полные логи — в check run «smoke-diagnostics».'
+          throw 'silent install / uninstall smoke test failed'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpoolCleaner-Setup-win-${{ matrix.arch }}
+          path: dist/*.exe
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: installer
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SpoolCleaner-Setup-*
+          merge-multiple: true
+          path: artifacts
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: Spool Cleaner ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          generate_release_notes: true
+          files: artifacts/*.exe
