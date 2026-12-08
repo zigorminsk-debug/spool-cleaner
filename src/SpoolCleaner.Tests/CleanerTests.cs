@@ -148,6 +148,30 @@ public sealed class AclInspectorTests : IDisposable
     }
 
     [Fact]
+    public void EnsureEveryoneFullControl_RemovesDenyEntry()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+        var di = new DirectoryInfo(_root);
+        var security = di.GetAccessControl(AccessControlSections.Access);
+        security.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
+        di.SetAccessControl(security);
+
+        var result = AclInspector.EnsureEveryoneFullControl(_root, "S-1-1-0", recurse: false, NullLogger.Instance);
+
+        Assert.True(result.EveryoneHasFullControl);
+        var recheck = new DirectoryInfo(_root).GetAccessControl(AccessControlSections.Access);
+        Assert.DoesNotContain(
+            recheck.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>(),
+            r => r.AccessControlType == AccessControlType.Deny && r.IdentityReference.Equals(everyone));
+    }
+
+    [Fact]
     public void EnsureEveryoneFullControl_RepairsBrokenInheritance()
     {
         if (!OperatingSystem.IsWindows())

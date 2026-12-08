@@ -33,14 +33,19 @@ public static class AclInspector
             var di = new DirectoryInfo(path);
             var security = di.GetAccessControl(AccessControlSections.Access);
 
+            var denyRemoved = RemoveDenyRules(security, sid, logger, path);
             var present = IsOnAccessList(security, sid, out var hasFullControl);
-            if (present && hasFullControl)
+            if (present && hasFullControl && !denyRemoved)
             {
                 logger.LogInformation("ACL OK on {Path}: {Sid} has Full control.", path, sid.Value);
                 return new AclCheckResult(path, true, true, true, false, null);
             }
 
-            if (present)
+            if (present && hasFullControl && denyRemoved)
+            {
+                logger.LogWarning("ACL on {Path}: a Deny entry was blocking {Sid} - restoring Full control.", path, sid.Value);
+            }
+            else if (present)
             {
                 logger.LogWarning("ACL on {Path}: {Sid} exists but does not have Full control - fixing.", path, sid.Value);
             }
@@ -95,6 +100,37 @@ public static class AclInspector
             logger.LogError(ex, "ACL check failed for {Path}.", path);
             return new AclCheckResult(path, Directory.Exists(path), false, false, false, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// An explicit "Deny" entry for the principal would cancel the allow rule,
+    /// so such entries are removed. Returns true when something was removed.
+    /// </summary>
+    private static bool RemoveDenyRules(DirectorySecurity security, SecurityIdentifier sid, ILogger logger, string path)
+    {
+        var removed = false;
+        try
+        {
+            foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier)))
+            {
+                if (rule.IdentityReference.Equals(sid) && rule.AccessControlType == AccessControlType.Deny)
+                {
+                    security.RemoveAccessRuleSpecific(rule);
+                    removed = true;
+                }
+            }
+
+            if (removed)
+            {
+                logger.LogWarning("ACL on {Path}: removed an explicit Deny entry for {Sid}.", path, sid.Value);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not remove Deny rules on {Path}.", path);
+        }
+
+        return removed;
     }
 
     private static void TryEnableInheritance(DirectoryInfo di, DirectorySecurity security, ILogger logger)
