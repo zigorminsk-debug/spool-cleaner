@@ -16,7 +16,7 @@ public sealed class MaintenanceWorker(
     {
         logger.LogInformation(
             "Spool Cleaner started. Directories: {Directories}; interval: {Interval}s; keep files younger than {Age}s; ACL: {Acl}.",
-            string.Join(", ", _options.Directories), _options.Interval.TotalSeconds, _options.MinFileAge.TotalSeconds,
+            string.Join(", ", _options.EffectiveDirectories), _options.Interval.TotalSeconds, _options.MinFileAge.TotalSeconds,
             _options.FixAcl ? "enabled" : "disabled");
 
         if (_options.RunOnStartup)

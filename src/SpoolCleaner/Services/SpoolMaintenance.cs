@@ -29,7 +29,7 @@ public sealed class SpoolMaintenance(
         var report = new MaintenanceReport(started, started, mode, new(), new(), string.Empty);
         var summary = new List<string>();
 
-        foreach (var raw in _options.Directories)
+        foreach (var raw in _options.EffectiveDirectories)
         {
             var directory = AppPaths.Expand(raw);
             if (string.IsNullOrWhiteSpace(directory))

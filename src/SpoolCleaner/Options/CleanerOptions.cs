@@ -16,11 +16,22 @@ public sealed class CleanerOptions
 {
     public const string SectionName = "Cleaner";
 
-    /// <summary>Directories that are cleaned, one by one. Environment variables are expanded.</summary>
-    public string[] Directories { get; set; } =
+    /// <summary>
+    /// Directories that are cleaned, one by one. Environment variables are expanded.
+    /// The array starts empty on purpose: the configuration binder appends to an existing
+    /// array, which would duplicate the default entries. When nothing is configured,
+    /// <see cref="DefaultDirectories"/> is used.
+    /// </summary>
+    public string[] Directories { get; set; } = Array.Empty<string>();
+
+    public static readonly string[] DefaultDirectories =
     {
         @"%SystemRoot%\System32\spool\PRINTERS"
     };
+
+    /// <summary>Configured directories, or the well-known print spool folder.</summary>
+    public IReadOnlyList<string> EffectiveDirectories =>
+        Directories.Length > 0 ? Directories : DefaultDirectories;
 
     /// <summary>How often the maintenance loop runs.</summary>
     public int IntervalSeconds { get; set; } = 300;
