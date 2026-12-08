@@ -72,6 +72,12 @@ Filename: "{sys}\explorer.exe"; Parameters: """{commonappdata}\SpoolCleaner\logs
 Filename: "{app}\{#AppExeName}"; Parameters: "uninstall"; RunOnceId: "RemoveSpoolCleanerService"; Flags: runhidden waituntilterminated
 
 [Code]
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  { Force the modern wizard, never fall back to the classic one. }
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;

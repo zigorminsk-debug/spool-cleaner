@@ -113,18 +113,23 @@ try {
     }
 
     Step 'service must be gone'
+    $code = 0
     $after = ''
     for ($i = 0; $i -lt 10; $i++) {
         Start-Sleep -Seconds 2
         $after = (sc.exe query SpoolCleaner 2>&1 | Out-String)
-        if ($after -match '1060') { break }
+        $code = $LASTEXITCODE
+        Note "sc query exit code: $code"
+        if ($code -eq 1060) { break }
     }
     Note $after
-    if ($after -notmatch '1060') {
-        Fail 'Service still registered' "$after`n-- uninstall log --`n$(Tail 'C:\setup-uninstall.log' 40)"
+    if ($code -ne 1060) {
+        Fail 'Service still registered' "sc query exit code: $code`n$after`n-- uninstall log --`n$(Tail 'C:\setup-uninstall.log' 40)"
     }
 
+    Step 'done'
     Note 'Smoke test passed: install -> RUNNING -> uninstall -> removed.'
+    exit 0
 }
 catch {
     Fail 'Smoke test exception' "$($_.Exception.GetType().Name): $($_.Exception.Message)`n$($_.ScriptStackTrace)`n-- setup log --`n$(Tail 'C:\setup-install.log' 40)"
