@@ -27,38 +27,39 @@ GitHub Release.
 
 ## Установка
 
-1. Скачайте `SpoolCleaner-win-x64.zip` из раздела **Releases** (или из артефактов сборки).
-2. Распакуйте, например, в `C:\Program Files\SpoolCleaner`.
-3. В **PowerShell от имени администратора**:
+1. Скачайте установщик из [Releases](https://github.com/zigorminsk-debug/spool-cleaner/releases/latest):
+   * `SpoolCleaner-Setup-win-x64.exe` — обычные ПК и серверы (x64);
+   * `SpoolCleaner-Setup-win-arm64.exe` — Windows on ARM.
+2. Запустите его двойным щелчком. Мастер сам:
+   * скопирует файлы в `C:\Program Files\Spool Cleaner`;
+   * зарегистрирует службу `SpoolCleaner` (автозапуск с системой, `LocalSystem`) **и сразу запустит её**;
+   * добавит ярлыки «Папка с журналом» и «Удалить Spool Cleaner» в меню «Пуск»;
+   * появится в «Установка и удаление программ» — удаление одной кнопкой, вместе со службой.
+
+   UAC попросит подтверждение — это нормально, установка службы требует прав администратора.
+
+3. Проверить, что служба поднялась:
 
 ```powershell
-.\SpoolCleaner.exe install      # установить + запустить службу
-.\SpoolCleaner.exe status       # состояние и последний отчёт
-.\SpoolCleaner.exe uninstall    # удалить службу
+Get-Service SpoolCleaner      # Status: Running, StartType: Automatic
 ```
 
-Или скриптом:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install-service.ps1
-powershell -ExecutionPolicy Bypass -File .\uninstall-service.ps1
-```
-
-Ручные команды (эквивалент):
+Тихая установка (для развёртывания / GPO):
 
 ```cmd
-sc.exe create SpoolCleaner binPath= "C:\Program Files\SpoolCleaner\SpoolCleaner.exe" start= auto obj= LocalSystem
-sc.exe description SpoolCleaner "Очищает spool\PRINTERS и восстанавливает права"
-sc.exe start SpoolCleaner
+SpoolCleaner-Setup-win-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
-Утилита также умеет работать без службы — для разового ремонта:
+Сборка установщика локально (нужен [Inno Setup 6](https://jrsoftware.org/isdl.php)):
 
 ```cmd
-SpoolCleaner.exe clean      :: только удалить файлы очереди
-SpoolCleaner.exe repair     :: только проверить/исправить права
-SpoolCleaner.exe maintain   :: и то, и другое
+dotnet publish src\SpoolCleaner\SpoolCleaner.csproj -c Release -r win-x64 --self-contained true ^
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:AssemblyName=spoolcleaner ^
+  -o publish\win-x64
+iscc installer\SpoolCleaner.iss
 ```
+
+`setup.exe` появится в `dist\`.
 
 ## Настройка
 
@@ -92,7 +93,11 @@ SpoolCleaner.exe maintain   :: и то, и другое
 | `StopSpoolerBeforeCleanup` | Останавливать службу `Spooler` на время удаления (максимально надёжно, но печать на пару секунд недоступна). По умолчанию `false` — удаление «на живую». |
 | `DeleteSubdirectories` | Удалять подпапки внутри очереди. |
 
-После изменения настроек перезапустите службу: `sc.exe stop SpoolCleaner && sc.exe start SpoolCleaner`.
+После изменения настроек перезапустите службу:
+
+```powershell
+Restart-Service SpoolCleaner
+```
 
 > **Важно.** Служба работает от `LocalSystem`, у неё есть права на `spool\PRINTERS` и на изменение ACL.
 > Полный доступ «Всем» к этой папке означает, что любая локальная учётная запись может управлять вашими печатными
@@ -113,17 +118,22 @@ dotnet publish src/SpoolCleaner/SpoolCleaner.csproj -c Release -r win-x64 --self
 
 `.github/workflows/build.yml`:
 
-* `test` — `dotnet test` (логика очистки + ACL на `windows-latest`);
-* `build` — публикация `win-x64` и `win-arm64`, упаковка в zip, артефакты;
-* `release` — при теге `v*` или ручном запуске (`workflow_dispatch`) создаёт GitHub Release и прикладывает архивы.
+1. **test** — `dotnet test` (логика очистки и ACL) на `windows-latest`;
+2. **installer** — публикация self-contained `spoolcleaner.exe`, затем Inno Setup собирает `setup.exe`
+   для `win-x64` и `win-arm64`, после чего CI **реально прогоняет установку**: тихая установка → проверка,
+   что служба `RUNNING` с `AUTO_START` и `LocalSystem` → проверка ACL (`Everyone:(OI)(CI)(F)`) →
+   тихое удаление → проверка, что служба исчезла. Логи падения публикуются отдельным check run
+   `smoke-diagnostics`;
+3. **release** — по тегу `v*` или ручному запуску (`workflow_dispatch`) создаёт GitHub Release
+   с двумя `setup.exe`.
 
-Запуск: вкладка **Actions → build → Run workflow**, либо `git tag v1.0.0 && git push origin v1.0.0`.
+Запуск: вкладка **Actions → build → Run workflow**, либо `git tag v1.0.3 && git push origin v1.0.3`.
 
 ## Структура
 
 ```
 src/SpoolCleaner/
-  Program.cs                      точка входа + команды install/uninstall/clean/repair/status
+  Program.cs                      точка входа + команды install/uninstall/start/stop/clean/repair/status
   Options/CleanerOptions.cs       модель конфигурации
   Services/MaintenanceWorker.cs   BackgroundService: проход при старте + PeriodicTimer
   Services/SpoolMaintenance.cs    сценарий прохода (очистка + права + отчёт)
@@ -132,5 +142,5 @@ src/SpoolCleaner/
   Infrastructure/WindowsServiceInstaller.cs  SCM API: create/config/start/stop/delete
   Infrastructure/FileLoggerProvider.cs       файловый логгер с ротацией
 src/SpoolCleaner.Tests/           xUnit-тесты
-scripts/                          PowerShell-установщик/деинсталлятор
+installer/                        Inno Setup (setup.exe) + smoke-test.ps1 для CI
 ```
